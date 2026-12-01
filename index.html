@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf5e9">
+  <meta name="description" content="翻一页，你的个人阅读手账。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="翻一页">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; font-src 'self' blob: data:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'self'; frame-src 'none'; form-action 'none'">
+  <title>翻一页 · 阅读手账</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./vendor/jszip.js"></script>
+  <script defer src="./vendor/purify.js"></script>
+  <script defer src="./vendor/jspdf.js"></script>
+  <script type="module" src="./app.js"></script>
+  <script type="module" src="./offline.js"></script>
+</head>
+<body>
+  <div id="library">
+    <header class="masthead">
+      <div class="mast-inner">
+        <a class="brand" href="./" aria-label="翻一页首页"><img src="./icon-192.png" alt=""><span>翻一页</span></a>
+        <nav class="tabs" aria-label="书架导航">
+          <button class="tab active" id="today-tab" aria-pressed="true">今日</button>
+          <button class="tab" id="shelf-tab" aria-pressed="false">书架</button>
+        </nav>
+        <div class="header-actions"><button class="button outline" id="install-guide">添加到主屏幕</button><button class="button primary" data-import>＋ 导入书籍</button></div>
+      </div>
+    </header>
+    <main class="workspace">
+      <section id="today-area">
+        <div class="hero">
+          <div class="hero-copy">
+            <p id="today-date" class="today-date"></p>
+            <h1>今天读一点</h1>
+            <p id="today-status" class="hero-status"></p>
+            <progress id="today-progress" aria-label="今日计划完成进度" hidden></progress>
+          </div>
+          <div class="hero-art" aria-hidden="true"><i class="star star-one">✦</i><i class="star star-two">✧</i><div class="stamp-card"><img src="./strawberry.png" alt=""></div></div>
+        </div>
+        <section class="list-section" aria-labelledby="plans-label">
+          <div class="section-heading"><h2 id="plans-label">今日计划</h2></div>
+          <div id="today-plans"></div>
+        </section>
+      </section>
+      <section class="list-section shelf-section" aria-labelledby="shelf-label">
+        <div class="section-heading"><h2 id="shelf-label">我的书架</h2><span class="muted" id="book-count"></span></div>
+        <div id="book-grid"></div>
+      </section>
+      <footer class="library-footer"><span id="offline-state" role="status">正在准备离线阅读…</span><button class="button plain" id="offline-action" hidden>重新核验</button><span>书籍与笔记保存在这台设备</span></footer>
+    </main>
+  </div>
+
+  <section id="reader" hidden aria-label="阅读器">
+    <header class="reader-header">
+      <button class="button outline" id="close-reader">书架</button>
+      <div class="reader-title"><strong id="reader-book-title"></strong><span id="reader-chapter-title"></span></div>
+      <div class="reader-top-actions">
+        <button class="button plain" id="reader-toc">目录</button>
+        <button class="button plain" id="reader-bookmark">书签</button>
+        <button class="button plain" id="reader-note">便签</button>
+        <button class="button outline" id="reader-notebook">笔记本</button>
+      </div>
+    </header>
+    <div class="reader-tools" id="reader-tools">
+      <div class="tool-group" aria-label="批注模式">
+        <button class="tool active" data-mode="read" aria-pressed="true">阅读</button>
+        <button class="tool" data-mode="underline" aria-pressed="false">Pencil 划线</button>
+        <button class="tool" data-mode="ink" aria-pressed="false">页上手写</button>
+      </div>
+      <button class="button plain" id="selection-underline">划选中文字</button>
+      <div class="text-sizing" id="text-sizing" hidden><button class="button plain" id="smaller-text" aria-label="缩小字号">A−</button><button class="button plain" id="larger-text" aria-label="放大字号">A＋</button></div>
+      <span id="mode-hint" class="mode-hint"></span>
+    </div>
+    <div id="reader-scroll" class="reader-scroll">
+      <div id="reader-status" role="status"></div>
+      <div id="reader-stage" class="reader-stage" data-mode="read">
+        <div id="reader-content"></div>
+        <canvas id="annotation-layer" aria-hidden="true"></canvas>
+        <div id="quote-focus" aria-hidden="true"></div>
+      </div>
+    </div>
+    <footer class="reader-footer">
+      <div class="page-controls"><button class="button outline" id="previous-unit">上一节</button><button class="button outline" id="next-unit">下一节</button><span id="reader-position"></span></div>
+      <div class="progress-controls"><span id="reader-completion"></span><button class="button primary" id="mark-read">读到这里</button></div>
+    </footer>
+  </section>
+
+  <input id="book-input" type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple hidden>
+  <dialog id="modal"><div id="modal-content"></div></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
