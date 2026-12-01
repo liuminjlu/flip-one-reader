@@ -3,6 +3,7 @@ import { importedBook, openBook } from './books.js';
 import { chapterFor, groupedNotes, noteNames, rangeLabel, recordReading, schedule } from './plan.js';
 import { anchorFromPen, drawingImage, inkCanvas, notePad, paintStrokes, paintUnderlines, penPoint, rectsForAnchor, selectionAnchor } from './ink.js';
 import { exportBookNotes } from './export.js';
+import { readBackup, sameEdition } from './backup.js';
 
 const $ = id => document.getElementById(id);
 const library = $('library');
@@ -207,6 +208,78 @@ function showInstall() {
       elem('li', { text: '打开「作为网页 App 打开」，再点「添加」。' })),
     elem('p', { class: 'muted', text: '回到主屏幕，联网点开草莓图标。等书架底部显示「离线阅读已就绪」，再导入 PDF 或 EPUB。' }),
     elem('p', { class: 'muted', text: '书籍和批注保存在当前入口的本机存储中。' })));
+}
+
+function showBackup() {
+  const picker = elem('input', { type: 'file', accept: '.json,application/json', hidden: true });
+  const status = elem('p', { role: 'status', class: 'muted' });
+  const download = elem('a', { class: 'button primary', text: '下载备份文件', hidden: true });
+  let objectURL;
+  const save = button('导出阅读记录', async () => {
+    save.disabled = true;
+    status.textContent = '正在整理阅读记录…';
+    try {
+      const backup = await store.exportRecords();
+      if (!body.isConnected || !modal.open) return;
+      objectURL = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+      download.href = objectURL;
+      download.download = '翻一页-阅读记录-' + new Date().toISOString().slice(0, 10) + '.json';
+      download.hidden = false;
+      save.hidden = true;
+      status.textContent = `已整理 ${backup.books.length} 本书的记录，请下载保存。`;
+      download.focus();
+    } finally { save.disabled = false; }
+  }, 'blush', { disabled: allBooks.length === 0 });
+  const restore = button('恢复阅读记录', () => picker.click());
+  picker.addEventListener('change', () => act(async () => {
+    const [file] = picker.files;
+    picker.value = '';
+    if (!file) return;
+    restore.disabled = true;
+    status.textContent = '正在核对书籍…';
+    try {
+      const records = readBackup(await file.text());
+      const books = new Map((await store.books()).map(book => [book.id, book]));
+      if (!body.isConnected || !modal.open) return;
+      const matched = records.filter(book => sameEdition(books.get(book.id), book));
+      const missing = records.filter(book => !sameEdition(books.get(book.id), book));
+      showRestorePreview(matched, missing);
+    } finally {
+      restore.disabled = false;
+      status.textContent = '';
+    }
+  }));
+  const body = elem('div', {},
+    elem('p', { text: '备份包含续读位置、阅读计划、字号和全部批注。换设备时，先导入同一份 PDF 或 EPUB，再恢复记录。原书请单独保存。' }),
+    elem('div', { class: 'modal-actions' }, save, download, restore), picker, status);
+  modalShell('备份与恢复', body);
+  modalCleanup = () => { if (objectURL) URL.revokeObjectURL(objectURL); };
+}
+
+function showRestorePreview(matched, missing) {
+  const body = elem('div', {}, elem('p', { text: `已匹配 ${matched.length} 本，未匹配 ${missing.length} 本。` }));
+  if (matched.length) {
+    body.append(elem('ul', {}, matched.map(book => elem('li', { text: `${book.title} · ${book.notes.length} 条批注` }))),
+      elem('p', { text: '确认后，以上书籍的续读位置、已读进度、计划和字号将采用备份值。新增批注会并入笔记本，同一条批注保留本机版本。' }));
+  }
+  if (missing.length) body.append(elem('p', { text: '以下书籍请先导入同一版本，再选择此备份。' }),
+    elem('ul', {}, missing.map(book => elem('li', { text: book.title }))));
+  const confirm = button('确认恢复', async () => {
+    confirm.disabled = true;
+    confirm.textContent = '正在恢复…';
+    try {
+      const summary = await store.restoreRecords(matched);
+      await refreshLibrary();
+      const message = `已恢复 ${summary.matched} 本，新增 ${summary.added} 条批注，保留 ${summary.kept} 条已有批注。`;
+      if (body.isConnected && modal.open) {
+        const skipped = [...missing.map(book => book.title), ...summary.missing];
+        modalShell('恢复完成', elem('div', {}, elem('p', { text: message }),
+          skipped.length ? elem('p', { text: '未恢复：' + skipped.join('、') }) : null));
+      } else notice(message);
+    } finally { confirm.disabled = false; confirm.textContent = '确认恢复'; }
+  }, 'primary', { disabled: !matched.length });
+  body.append(elem('div', { class: 'modal-actions' }, confirm, button('返回', showBackup)));
+  modalShell('核对备份', body);
 }
 
 function closeReader() {
@@ -619,6 +692,7 @@ input.addEventListener('change', () => act(async () => {
 listen('today-tab', () => { shelfOnly = false; renderLibrary(); });
 listen('shelf-tab', () => { shelfOnly = true; renderLibrary(); });
 listen('install-guide', showInstall);
+listen('reading-backup', showBackup);
 listen('close-reader', () => { if (history.state?.flipReader) history.back(); else closeReader(); });
 listen('reader-bookmark', () => writeMark('bookmark'));
 listen('reader-toc', showContents);

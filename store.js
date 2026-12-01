@@ -1,3 +1,5 @@
+import { makeBackup, sameEdition } from './backup.js';
+
 let database;
 function db() {
   return database ??= new Promise((resolve, reject) => {
@@ -92,5 +94,39 @@ export function changeNote(id, update) {
       else index.delete(id);
       result(note);
     };
+  });
+}
+
+// One transaction gives the exported book states and notes the same point in time.
+export function exportRecords() {
+  return run(['books', 'notes'], 'readonly', (store, result) => {
+    const books = store('books').getAll();
+    const notes = store('notes').getAll();
+    notes.onsuccess = () => result(makeBackup(books.result, notes.result));
+  });
+}
+
+export function restoreRecords(records) {
+  return run(['books', 'notes'], 'readwrite', (store, result) => {
+    const books = store('books');
+    const notes = store('notes');
+    const summary = { matched: 0, added: 0, kept: 0, missing: [] };
+    result(summary);
+    for (const saved of records) {
+      books.get(saved.id).onsuccess = event => {
+        const local = event.target.result;
+        if (!sameEdition(local, saved)) { summary.missing.push(saved.title); return; }
+        const { completed, resume, textScale, goal } = saved;
+        books.put({ ...local, completed, resume, textScale, goal });
+        summary.matched++;
+        for (const note of saved.notes) {
+          notes.getKey(note.id).onsuccess = found => {
+            if (found.target.result !== undefined) { summary.kept++; return; }
+            notes.add(note);
+            summary.added++;
+          };
+        }
+      };
+    }
   });
 }
