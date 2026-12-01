@@ -106,18 +106,36 @@ export function exportRecords() {
   });
 }
 
-export function restoreRecords(records) {
-  return run(['books', 'notes'], 'readwrite', (store, result) => {
+export function exportShelf() {
+  return run(['books', 'notes', 'files'], 'readonly', (store, result) => {
+    const books = store('books').getAll();
+    const notes = store('notes').getAll();
+    notes.onsuccess = () => {
+      const records = makeBackup(books.result, notes.result);
+      records.books.forEach((record, i) => { record.created = books.result[i].created; });
+      const files = [];
+      records.books.forEach(({ id }, i) => {
+        store('files').get(id).onsuccess = event => { files[i] = event.target.result; };
+      });
+      result({ records, files });
+    };
+  });
+}
+
+export function restoreRecords(records, originals) {
+  return run(originals ? ['books', 'notes', 'files'] : ['books', 'notes'], 'readwrite', (store, result) => {
     const books = store('books');
     const notes = store('notes');
     const summary = { matched: 0, added: 0, kept: 0, missing: [] };
     result(summary);
     for (const saved of records) {
       books.get(saved.id).onsuccess = event => {
-        const local = event.target.result;
+        const original = originals?.get(saved.id);
+        const local = event.target.result ?? original?.book;
         if (!sameEdition(local, saved)) { summary.missing.push(saved.title); return; }
         const { completed, resume, textScale, goal } = saved;
         books.put({ ...local, completed, resume, textScale, goal });
+        if (original) store('files').put(original.file, saved.id);
         summary.matched++;
         for (const note of saved.notes) {
           notes.getKey(note.id).onsuccess = found => {

@@ -4,6 +4,7 @@ import { chapterFor, groupedNotes, noteNames, rangeLabel, recordReading, schedul
 import { anchorFromPen, drawingImage, inkCanvas, notePad, paintStrokes, paintUnderlines, penPoint, rectsForAnchor, selectionAnchor } from './ink.js';
 import { exportBookNotes } from './export.js';
 import { readBackup, sameEdition } from './backup.js';
+import { packShelf, unpackShelf } from './shelf.js';
 
 const $ = id => document.getElementById(id);
 const library = $('library');
@@ -215,29 +216,48 @@ function showBackup() {
   const status = elem('p', { role: 'status', class: 'muted' });
   const download = elem('a', { class: 'button primary', text: '下载备份文件', hidden: true });
   let objectURL;
-  const save = button('导出阅读记录', async () => {
-    save.disabled = true;
-    status.textContent = '正在整理阅读记录…';
+  async function prepareDownload(whole) {
+    save.disabled = saveShelf.disabled = true;
+    download.hidden = true;
+    status.textContent = whole ? '正在打包原书和阅读记录…' : '正在整理阅读记录…';
     try {
-      const backup = await store.exportRecords();
+      const shelf = whole ? await store.exportShelf() : null;
+      const backup = shelf?.records ?? await store.exportRecords();
+      const file = whole ? packShelf(shelf) : new Blob([JSON.stringify(backup)], { type: 'application/json' });
       if (!body.isConnected || !modal.open) return;
-      objectURL = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+      if (objectURL) URL.revokeObjectURL(objectURL);
+      objectURL = URL.createObjectURL(file);
       download.href = objectURL;
-      download.download = '翻一页-阅读记录-' + new Date().toISOString().slice(0, 10) + '.json';
+      const day = new Date().toISOString().slice(0, 10);
+      download.download = whole ? '翻一页-完整书架-' + day + '.flipone' : '翻一页-阅读记录-' + day + '.json';
+      download.textContent = whole ? '下载完整书架' : '下载备份文件';
       download.hidden = false;
-      save.hidden = true;
-      status.textContent = `已整理 ${backup.books.length} 本书的记录，请下载保存。`;
+      status.textContent = `已整理 ${backup.books.length} 本，请下载并保存到「文件」。`;
       download.focus();
-    } finally { save.disabled = false; }
-  }, 'blush', { disabled: allBooks.length === 0 });
-  const restore = button('恢复阅读记录', () => picker.click());
+    } finally { save.disabled = saveShelf.disabled = false; }
+  }
+  const save = button('导出阅读记录', () => prepareDownload(false), 'outline', { disabled: !allBooks.length });
+  const saveShelf = button('导出完整书架', () => prepareDownload(true), 'blush', { disabled: !allBooks.length });
+  let wholeShelf;
+  function choose(whole) {
+    wholeShelf = whole;
+    picker.accept = whole ? '' : '.json,application/json';
+    picker.click();
+  }
+  const restore = button('恢复阅读记录', () => choose(false));
+  const importShelf = button('导入完整书架', () => choose(true));
   picker.addEventListener('change', () => act(async () => {
     const [file] = picker.files;
     picker.value = '';
     if (!file) return;
-    restore.disabled = true;
+    restore.disabled = importShelf.disabled = true;
     status.textContent = '正在核对书籍…';
     try {
+      if (wholeShelf) {
+        const shelf = await unpackShelf(file);
+        if (body.isConnected && modal.open) showRestorePreview(shelf.records, [], shelf.originals);
+        return;
+      }
       const records = readBackup(await file.text());
       const books = new Map((await store.books()).map(book => [book.id, book]));
       if (!body.isConnected || !modal.open) return;
@@ -245,19 +265,21 @@ function showBackup() {
       const missing = records.filter(book => !sameEdition(books.get(book.id), book));
       showRestorePreview(matched, missing);
     } finally {
-      restore.disabled = false;
+      restore.disabled = importShelf.disabled = false;
       status.textContent = '';
     }
   }));
   const body = elem('div', {},
-    elem('p', { text: '备份包含续读位置、阅读计划、字号和全部批注。换设备时，先导入同一份 PDF 或 EPUB，再恢复记录。原书请单独保存。' }),
+    elem('p', { text: '换网址或设备时，用一个书架文件搬走所有原书、阅读进度、书签和批注。请将文件保存在自己的设备上。' }),
+    elem('div', { class: 'modal-actions' }, saveShelf, importShelf),
+    elem('p', { text: '如果两边已有相同原书，也可以只导出或恢复阅读记录 JSON。它包含进度、计划、字号和批注。' }),
     elem('div', { class: 'modal-actions' }, save, download, restore), picker, status);
   modalShell('备份与恢复', body);
   modalCleanup = () => { if (objectURL) URL.revokeObjectURL(objectURL); };
 }
 
-function showRestorePreview(matched, missing) {
-  const body = elem('div', {}, elem('p', { text: `已匹配 ${matched.length} 本，未匹配 ${missing.length} 本。` }));
+function showRestorePreview(matched, missing, originals) {
+  const body = elem('div', {}, elem('p', { text: originals ? `已核验 ${matched.length} 本原书及阅读记录。` : `已匹配 ${matched.length} 本，未匹配 ${missing.length} 本。` }));
   if (matched.length) {
     body.append(elem('ul', {}, matched.map(book => elem('li', { text: `${book.title} · ${book.notes.length} 条批注` }))),
       elem('p', { text: '确认后，以上书籍的续读位置、已读进度、计划和字号将采用备份值。新增批注会并入笔记本，同一条批注保留本机版本。' }));
@@ -268,7 +290,7 @@ function showRestorePreview(matched, missing) {
     confirm.disabled = true;
     confirm.textContent = '正在恢复…';
     try {
-      const summary = await store.restoreRecords(matched);
+      const summary = await store.restoreRecords(matched, originals);
       await refreshLibrary();
       const message = `已恢复 ${summary.matched} 本，新增 ${summary.added} 条批注，保留 ${summary.kept} 条已有批注。`;
       if (body.isConnected && modal.open) {
